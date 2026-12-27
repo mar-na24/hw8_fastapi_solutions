@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Бібліотека — FastAPI</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; }
+    form, .filters { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    input, select, button { padding: 0.45rem 0.7rem; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #ddd; padding: 0.55rem; text-align: left; }
+    .status { margin: 0.5rem 0; color: #b45309; min-height: 1.2rem; }
+  </style>
+</head>
+<body>
+  <h1>Каталог книжок</h1>
+
+  <form id="add-form">
+    <input id="title" placeholder="Назва" required />
+    <input id="author" placeholder="Автор" required />
+    <input id="year" type="number" placeholder="Рік" min="1450" max="2026" required />
+    <button type="submit">Додати</button>
+  </form>
+
+  <div class="filters">
+    <input id="filter-author" placeholder="Фільтр: автор" />
+    <select id="filter-available">
+      <option value="">Усі</option>
+      <option value="true">Доступні</option>
+      <option value="false">Видані</option>
+    </select>
+    <button id="apply-filters" type="button">Фільтрувати</button>
+  </div>
+
+  <div id="status" class="status"></div>
+
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Назва</th><th>Автор</th><th>Рік</th><th>Статус</th><th>Дія</th></tr>
+    </thead>
+    <tbody id="books-body"></tbody>
+  </table>
+
+  <script>
+    const API = "/api/books";
+    const statusEl = document.getElementById("status");
+
+    function setStatus(msg) { statusEl.textContent = msg || ""; }
+
+    async function loadBooks() {
+      const params = new URLSearchParams();
+      const author = document.getElementById("filter-author").value.trim();
+      const available = document.getElementById("filter-available").value;
+      if (author) params.set("author", author);
+      if (available) params.set("available", available);
+
+      const url = params.toString() ? `${API}?${params}` : API;
+      const res = await fetch(url);
+      const books = await res.json();
+
+      const tbody = document.getElementById("books-body");
+      tbody.innerHTML = "";
+
+      for (const b of books) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${b.id}</td>
+          <td class="c-title"></td>
+          <td class="c-author"></td>
+          <td>${b.year}</td>
+          <td>${b.available ? "Доступна" : "Видана"}</td>
+          <td class="c-actions"></td>
+        `;
+        tr.querySelector(".c-title").textContent = b.title;
+        tr.querySelector(".c-author").textContent = b.author;
+
+        const actions = tr.querySelector(".c-actions");
+        if (b.available) {
+          const borrowBtn = document.createElement("button");
+          borrowBtn.textContent = "Взяти";
+          borrowBtn.onclick = () => borrowBook(b.id);
+          actions.appendChild(borrowBtn);
+        }
+        const delBtn = document.createElement("button");
+        delBtn.textContent = "Видалити";
+        delBtn.style.marginLeft = "0.35rem";
+        delBtn.onclick = () => deleteBook(b.id);
+        actions.appendChild(delBtn);
+
+        tbody.appendChild(tr);
+      }
+    }
+
+    document.getElementById("add-form").onsubmit = async (e) => {
+      e.preventDefault();
+      setStatus("");
+      const payload = {
+        title: document.getElementById("title").value,
+        author: document.getElementById("author").value,
+        year: Number(document.getElementById("year").value),
+        available: true
+      };
+      const res = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setStatus(`Помилка ${res.status}: ${JSON.stringify(err.detail || err)}`);
+        return;
+      }
+      e.target.reset();
+      loadBooks();
+    };
+
+    async function borrowBook(id) {
+      setStatus("");
+      const res = await fetch(`${API}/${id}/borrow`, { method: "PATCH" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setStatus(`Помилка ${res.status}: ${err.detail || ""}`);
+      }
+      loadBooks();
+    }
+
+    async function deleteBook(id) {
+      setStatus("");
+      const res = await fetch(`${API}/${id}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 204) {
+        setStatus(`Помилка ${res.status}`);
+      }
+      loadBooks();
+    }
+
+    document.getElementById("apply-filters").onclick = loadBooks;
+    loadBooks();
+  </script>
+</body>
+</html>
